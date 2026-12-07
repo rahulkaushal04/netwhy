@@ -40,7 +40,6 @@ func TestClassifyDial(t *testing.T) {
 	}
 }
 
-// listen opens a TCP listener on loopback and returns its port.
 func listen(t *testing.T) (net.Listener, int) {
 	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
@@ -51,7 +50,6 @@ func listen(t *testing.T) (net.Listener, int) {
 	return l, l.Addr().(*net.TCPAddr).Port
 }
 
-// closedPort returns a loopback port with nothing listening.
 func closedPort(t *testing.T) int {
 	t.Helper()
 	l, port := listen(t)
@@ -108,5 +106,39 @@ func TestTCPNoAddresses(t *testing.T) {
 
 	if got.Status != Fail || !strings.Contains(got.Summary, "no addresses") {
 		t.Errorf("got %s %q, want fail: no addresses", got.Status, got.Summary)
+	}
+}
+
+func TestTCPBothFamiliesDown(t *testing.T) {
+	path := &Path{Addrs: []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")}}
+
+	got := runTCP(TCP{Port: closedPort(t), Path: path})
+
+	if got.Status != Fail || !strings.Contains(got.Summary, "IPv4") || !strings.Contains(got.Summary, "IPv6") {
+		t.Errorf("got %s %q, want a failure that names both families", got.Status, got.Summary)
+	}
+	if path.Conn.IsValid() {
+		t.Error("Path.Conn must stay empty when nothing connected")
+	}
+}
+
+func TestTCPWarnsWhenIPv4FailsButIPv6Works(t *testing.T) {
+	l, err := net.Listen("tcp", "[::1]:0")
+	if err != nil {
+		t.Skip("no IPv6 loopback on this machine")
+	}
+	defer l.Close()
+	path := &Path{Addrs: []netip.Addr{netip.MustParseAddr("127.0.0.1"), netip.MustParseAddr("::1")}}
+
+	got := runTCP(TCP{Port: l.Addr().(*net.TCPAddr).Port, Path: path})
+
+	if got.Status != Warn || !strings.Contains(got.Summary, "IPv4 failed") {
+		t.Errorf("got %s %q, want warn: IPv4 failed", got.Status, got.Summary)
+	}
+	if strings.Contains(got.Summary, "try IPv6 first") {
+		t.Errorf("%q gives the IPv6-first advice, which only applies when IPv6 is the broken one", got.Summary)
+	}
+	if !path.Conn.Addr().Is6() {
+		t.Errorf("Path.Conn = %v, want the working IPv6 address", path.Conn)
 	}
 }

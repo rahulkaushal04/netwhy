@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/rahulkaushal04/netwhy/internal/plan"
 	"github.com/rahulkaushal04/netwhy/internal/verdict"
 )
 
@@ -18,6 +19,9 @@ func watchCmd(o *options) *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if _, err := plan.ParseTarget(args[0]); err != nil {
+				return err
+			}
 			out := cmd.OutOrStdout()
 			fmt.Fprintf(out, "watching %s every %s (Ctrl-C to stop)\n", args[0], o.interval)
 
@@ -43,8 +47,7 @@ func watchCmd(o *options) *cobra.Command {
 	return cmd
 }
 
-// watchLine returns the new signature of v and, when it differs from prev, a
-// timestamped line describing it. An empty line means nothing changed.
+// watchLine's line is empty when the result is unchanged since prev.
 func watchLine(prev string, v verdict.Verdict, now time.Time) (sig, line string) {
 	parts := make([]string, len(v.Results))
 	for i, r := range v.Results {

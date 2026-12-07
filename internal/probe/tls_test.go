@@ -16,7 +16,6 @@ import (
 	"time"
 )
 
-// testCert makes a self-signed certificate for localhost and 127.0.0.1.
 func testCert(t *testing.T, notBefore, notAfter time.Time) (tls.Certificate, *x509.Certificate) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -44,7 +43,6 @@ func testCert(t *testing.T, notBefore, notAfter time.Time) (tls.Certificate, *x5
 	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}, leaf
 }
 
-// tlsServer serves cert on a loopback port and returns the address.
 func tlsServer(t *testing.T, cert tls.Certificate) netip.AddrPort {
 	t.Helper()
 	l, err := tls.Listen("tcp", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{cert}})
@@ -102,5 +100,34 @@ func TestTLS(t *testing.T) {
 				t.Errorf("got %s %q, want %s containing %q", got.Status, got.Summary, tc.want, tc.contains)
 			}
 		})
+	}
+}
+
+func TestTLSServerThatDoesNotSpeakTLS(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	p := TLS{Host: "localhost", Path: &Path{Conn: netip.MustParseAddrPort(l.Addr().String())}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	got := p.Run(ctx)
+
+	if got.Status != Fail || got.Summary != "TLS handshake failed" {
+		t.Errorf("got %s %q, want fail: TLS handshake failed", got.Status, got.Summary)
+	}
+	if got.Evidence.Received != "" || got.Evidence.Error == "" {
+		t.Errorf("evidence %+v should show the error and no certificate", got.Evidence)
 	}
 }

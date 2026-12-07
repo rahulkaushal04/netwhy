@@ -18,7 +18,6 @@ import (
 	"github.com/rahulkaushal04/netwhy/internal/evidence"
 )
 
-// bodySample is how much of the response body to read.
 const bodySample = 64 << 10
 
 var _ Probe = HTTP{}
@@ -88,7 +87,6 @@ func (p HTTP) Run(ctx context.Context) Result {
 	return res
 }
 
-// proxyFor returns the proxy host the environment configures for rawURL, or "".
 func proxyFor(rawURL string) string {
 	u, err := url.Parse(rawURL)
 	if err != nil {
