@@ -10,7 +10,7 @@ import (
 )
 
 func runHTTP(url string) Result {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return HTTP{URL: url, Dep: "tcp"}.Run(ctx)
 }

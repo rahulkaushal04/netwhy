@@ -19,15 +19,31 @@ jobs:
       - name: build
         run: |
           mkdir dist
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+          for target in linux/amd64 linux/arm64 linux/arm darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             os=${target%/*}; arch=${target#*/}
-            GOOS=$os GOARCH=$arch CGO_ENABLED=0 \
+            name=$arch; [ "$arch" = arm ] && name=armv7
+            bin=netwhy; [ "$os" = windows ] && bin=netwhy.exe
+            GOOS=$os GOARCH=$arch GOARM=7 CGO_ENABLED=0 \
               go build -trimpath -ldflags "-s -w -X main.version=${GITHUB_REF_NAME}" \
-              -o netwhy ./cmd/netwhy
-            tar -czf dist/netwhy_${GITHUB_REF_NAME}_${os}_${arch}.tar.gz netwhy
+              -o "$bin" ./cmd/netwhy
+            if [ "$os" = windows ]; then
+              zip -q "dist/netwhy_${GITHUB_REF_NAME}_${os}_${name}.zip" "$bin"
+            else
+              tar -czf "dist/netwhy_${GITHUB_REF_NAME}_${os}_${name}.tar.gz" "$bin"
+            fi
+            rm "$bin"
           done
-          rm netwhy
+          (cd dist && sha256sum *.tar.gz *.zip > checksums.txt)
       - name: publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes
+      # Asks the Go proxy and pkg.go.dev to fetch the tag now. The pkg.go.dev
+      # endpoint is what its Request button uses, not a documented API, so a
+      # failure here must not fail the release.
+      - name: index on the Go proxy and pkg.go.dev
+        continue-on-error: true
+        run: |
+          cd "$(mktemp -d)"
+          GOPROXY=https://proxy.golang.org go list -m "github.com/${GITHUB_REPOSITORY}@${GITHUB_REF_NAME}"
+          curl -fsS -X POST "https://pkg.go.dev/fetch/github.com/${GITHUB_REPOSITORY}@${GITHUB_REF_NAME}"

@@ -40,6 +40,7 @@ func TestPMTU(t *testing.T) {
 		{"black hole at 1400", "192.0.2.1:443", fakeEcho{max: 1372}, nil, Warn, "below the interface MTU of 1500"},
 		{"target ignores ping", "192.0.2.1:443", fakeEcho{max: 0}, nil, Pass, "does not answer ICMP echo"},
 		{"no ICMP sockets", "192.0.2.1:443", nil, errors.New("permission denied"), Pass, "not available"},
+		{"loopback is not checked", "127.0.0.1:443", fakeEcho{max: 0}, nil, Pass, "not checked for loopback"},
 		{"IPv6 is not checked", "[2001:db8::1]:443", fakeEcho{max: 1472}, nil, Pass, "only checked for IPv4"},
 	}
 	for _, tc := range tests {

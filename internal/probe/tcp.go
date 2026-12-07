@@ -17,6 +17,15 @@ import (
 // maxPerFamily keeps a host with many records from using up the time budget.
 const maxPerFamily = 3
 
+// Windows socket error codes. Go does not map them to syscall.E* names, and on
+// other systems these numbers match no error, so checking them is harmless.
+const (
+	wsaConnRefused = syscall.Errno(10061)
+	wsaNetUnreach  = syscall.Errno(10051)
+	wsaHostUnreach = syscall.Errno(10065)
+	wsaTimedOut    = syscall.Errno(10060)
+)
+
 var _ Probe = TCP{}
 
 // TCP connects to every address DNS found, IPv4 and IPv6 at once. It warns when
@@ -161,11 +170,11 @@ func firstN(a []netip.Addr, n int) []netip.Addr {
 func classifyDial(err error, port int) (kind, hint string) {
 	var ne net.Error
 	switch {
-	case errors.Is(err, syscall.ECONNREFUSED):
+	case errors.Is(err, syscall.ECONNREFUSED), errors.Is(err, wsaConnRefused):
 		return "connection refused (RST)", fmt.Sprintf("the host is reachable but nothing accepts connections on port %d, or a firewall is rejecting", port)
-	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, wsaNetUnreach), errors.Is(err, wsaHostUnreach):
 		return "no route to host", "the network or host is unreachable"
-	case errors.As(err, &ne) && ne.Timeout():
+	case errors.As(err, &ne) && ne.Timeout(), errors.Is(err, wsaTimedOut):
 		return "connection timed out", "packets are being silently dropped (firewall DROP or a routing problem)"
 	default:
 		return "connection failed", err.Error()

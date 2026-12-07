@@ -16,8 +16,6 @@ import (
 	"github.com/rahulkaushal04/netwhy/internal/evidence"
 )
 
-const resolvConf = "/etc/resolv.conf"
-
 var _ Probe = DNS{}
 
 // DNS asks every configured resolver directly, bypassing libc, so one broken
@@ -26,7 +24,7 @@ var _ Probe = DNS{}
 type DNS struct {
 	Host string
 	IsIP bool
-	// Resolvers are host:port; empty means read /etc/resolv.conf.
+	// Resolvers are host:port; empty means read the system's configuration.
 	Resolvers []string
 	Path      *Path
 
@@ -59,10 +57,10 @@ func (p DNS) Run(ctx context.Context) Result {
 	resolvers := p.Resolvers
 	if len(resolvers) == 0 {
 		var err error
-		if resolvers, err = systemResolvers(resolvConf); err != nil {
+		if resolvers, err = discoverResolvers(); err != nil {
 			res.Status = Fail
 			res.Summary = "no DNS resolver is configured"
-			res.Evidence = evidence.Evidence{Sent: "read " + resolvConf, Error: err.Error()}
+			res.Evidence = evidence.Evidence{Sent: "read the system DNS configuration", Error: err.Error()}
 			return res
 		}
 	}

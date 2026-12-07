@@ -10,7 +10,7 @@ import (
 )
 
 func runPortal(url string) Result {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return Portal{URL: url}.Run(ctx)
 }

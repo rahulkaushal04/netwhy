@@ -1,3 +1,5 @@
+//go:build !windows
+
 package probe
 
 import (
@@ -12,9 +14,6 @@ import (
 	"golang.org/x/net/icmp"
 	"golang.org/x/net/ipv4"
 )
-
-// pingWait is how long to wait for one echo reply.
-const pingWait = 300 * time.Millisecond
 
 type icmpEcho struct {
 	conn *icmp.PacketConn
