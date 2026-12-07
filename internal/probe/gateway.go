@@ -24,18 +24,33 @@ var _ Probe = Gateway{}
 // unresolved entry is a Layer 2 problem, not "the internet is down". Linux only:
 // other systems hide the table from unsigned programs, so it passes there.
 // The probe sends one byte to the gateway's UDP discard port to trigger ARP.
-type Gateway struct{}
+type Gateway struct {
+	// find, lookup and poke replace the OS calls in tests.
+	find   func(context.Context) (gw netip.Addr, iface string, err error)
+	lookup func(ctx context.Context, gw netip.Addr, iface string) (state, mac string, err error)
+	poke   func(netip.Addr)
+}
 
 func (Gateway) Name() string { return "gateway" }
 
 func (Gateway) Deps() []string { return []string{"system"} }
 
-func (Gateway) Run(ctx context.Context) Result {
+func (p Gateway) Run(ctx context.Context) Result {
 	res := Result{Name: "gateway"}
 	start := time.Now()
 	ev := evidence.Evidence{Sent: "find the default gateway"}
 
-	gw, iface, err := defaultGateway(ctx)
+	find, lookup, poke := p.find, p.lookup, p.poke
+	if find == nil {
+		find = defaultGateway
+	}
+	if lookup == nil {
+		lookup = neighbour
+	}
+	if poke == nil {
+		poke = pokeGateway
+	}
+	gw, iface, err := find(ctx)
 	switch {
 	case errors.Is(err, errNoGateway):
 		res.Status = Pass
@@ -55,7 +70,7 @@ func (Gateway) Run(ctx context.Context) Result {
 	}
 
 	poke(gw)
-	state, mac, err := settle(ctx, gw, iface)
+	state, mac, err := settle(ctx, lookup, gw, iface)
 	ev.Sent = fmt.Sprintf("neighbour table lookup for %s on %s", gw, iface)
 	ev.Received = fmt.Sprintf("state %s %s", state, mac)
 	ev.Duration = time.Since(start)
@@ -87,10 +102,10 @@ func neighbourHealthy(state string) bool {
 	return false
 }
 
-func settle(ctx context.Context, gw netip.Addr, iface string) (state, mac string, err error) {
+func settle(ctx context.Context, lookup func(context.Context, netip.Addr, string) (string, string, error), gw netip.Addr, iface string) (state, mac string, err error) {
 	deadline := time.Now().Add(neighbourWait)
 	for {
-		state, mac, err = neighbour(ctx, gw, iface)
+		state, mac, err = lookup(ctx, gw, iface)
 		if err != nil || neighbourHealthy(state) || time.Now().After(deadline) {
 			return state, mac, err
 		}
@@ -102,7 +117,7 @@ func settle(ctx context.Context, gw netip.Addr, iface string) (state, mac string
 	}
 }
 
-func poke(gw netip.Addr) {
+func pokeGateway(gw netip.Addr) {
 	c, err := net.DialTimeout("udp", netip.AddrPortFrom(gw, 9).String(), time.Second)
 	if err != nil {
 		return

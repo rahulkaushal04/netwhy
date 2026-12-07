@@ -8,8 +8,6 @@ import (
 	"github.com/rahulkaushal04/netwhy/internal/verdict"
 )
 
-// Markdown writes the verdict as Markdown, ready to paste into a ticket or
-// an incident channel.
 func Markdown(w io.Writer, target string, v verdict.Verdict) {
 	if v.OK {
 		fmt.Fprintf(w, "**netwhy** `%s`: %s\n\n", target, v.Summary)

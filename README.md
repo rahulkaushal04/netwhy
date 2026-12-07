@@ -3,54 +3,24 @@
 </p>
 
 <p align="center">
-  Find out why you can't reach something. Tests every layer from link to HTTP,
-  names the layer that failed, and shows the evidence.
+  <b>One command answers "why can't I reach it?"</b><br>
+  It checks every layer from your network card to the HTTP response, names the one that broke, and shows the proof.
 </p>
 
 <p align="center">
   <a href="https://github.com/rahulkaushal04/netwhy/actions/workflows/ci.yml"><img src="https://github.com/rahulkaushal04/netwhy/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/rahulkaushal04/netwhy/releases"><img src="https://img.shields.io/github/v/release/rahulkaushal04/netwhy" alt="Release"></a>
   <a href="https://pkg.go.dev/github.com/rahulkaushal04/netwhy"><img src="https://pkg.go.dev/badge/github.com/rahulkaushal04/netwhy.svg" alt="Go Reference"></a>
+  <img src="https://img.shields.io/badge/platform-linux%20%7C%20macOS%20%7C%20windows-informational" alt="Platforms">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
 </p>
 
-## Install
-
-```sh
-go install github.com/rahulkaushal04/netwhy/cmd/netwhy@latest
-```
-
-Or download a binary from the [Releases](https://github.com/rahulkaushal04/netwhy/releases)
-page. Each release has a `checksums.txt`.
-
-Supported: Linux (amd64, arm64, armv7), macOS (amd64, arm64) and Windows
-(amd64, arm64). Windows downloads are `.zip` files; the others are `.tar.gz`.
-
-## Usage
-
-```sh
-netwhy https://example.com
-netwhy example.com:22
-netwhy --timeout 2s 10.0.0.5:443
-netwhy --markdown example.com      # paste into a ticket
-netwhy --json example.com          # for scripts and CI health checks
-netwhy watch --interval 30s example.com
-```
-
-A bare host is tested as `https` on port 443. `host:port` stops after the path
-MTU check. `--timeout` is the time budget for each probe (default 5s).
-`watch` re-checks on an interval and prints a line only when the result
-changes.
-
-The JSON output has a `schema_version` (currently 1); its fields are listed in
-the doc comment of `render.JSON`.
-
-When something is broken, netwhy names the lowest failing layer and shows its
-evidence:
+---
 
 ```
-netwhy: https://no-such-host-xyz.invalid
+$ netwhy https://no-such-host-xyz.invalid
 
-  ✓ system   interface up, route out via 192.168.1.8:54845
+  ✓ system   interface up, route out via 192.168.1.8:51032
   ✓ gateway  gateway ARP check is only available on Linux, skipped
   ✗ dns      no-such-host-xyz.invalid does not exist (NXDOMAIN from every resolver)
   - portal   skipped because dns did not work
@@ -69,60 +39,83 @@ Evidence:
   took:     32ms
 ```
 
-Layers that work but are degraded, such as IPv6 failing while IPv4 works or a
-certificate that expires soon, are shown as warnings (`!`) and do not change
-the exit code.
+`ping`, `dig`, `curl` and `traceroute` each test one thing. netwhy tests all of them in order and tells you which one is the problem.
 
-Exit codes: `0` no layer failed, `1` a layer failed, `2` bad input.
+## What it tells you
+
+```
+$ netwhy 127.0.0.1:1
+  ✗ tcp   IPv4 connection refused (RST): the host is reachable but nothing accepts connections on port 1…
+
+$ netwhy https://wrong.host.badssl.com
+  ✗ tls   certificate is not valid for wrong.host.badssl.com (it covers: *.badssl.com, badssl.com)
+
+$ netwhy https://untrusted-root.badssl.com
+  ✗ tls   certificate chain is not trusted: unknown issuer "BadSSL Untrusted Root Certificate Authority"
+
+$ netwhy https://expired.badssl.com
+  ✗ tls   certificate expired on 2015-04-12
+
+$ netwhy example.com          # on a link where the router's MTU is 1480
+  ! pmtu  packets above about 1477 bytes get no reply, below the interface MTU of 1500: a tunnel, PPPoE, or a black hole…
+```
+
+It also catches captive portals, resolvers that hijack NXDOMAIN or block names with `0.0.0.0`, IPv6 broken while IPv4 works, and certificates that are about to expire. A refused connection and a silently dropped one are told apart.
+
+## Install
+
+```sh
+go install github.com/rahulkaushal04/netwhy/cmd/netwhy@latest
+```
+
+Or download a binary for Linux, macOS or Windows from [Releases](https://github.com/rahulkaushal04/netwhy/releases). Each release has a `checksums.txt`.
+
+## Use
+
+```sh
+netwhy example.com                          # https on port 443
+netwhy example.com:22                       # any TCP port
+netwhy --markdown example.com               # paste into a ticket
+netwhy --json example.com | jq -r '.layer // "ok"'    # for CI and scripts
+netwhy watch --interval 30s example.com     # prints a line only when the result changes
+```
+
+Exit codes: `0` nothing failed, `1` a layer failed, `2` bad input. Warnings (`!`) never change the exit code.
 
 ## How it works
 
-netwhy runs probes in dependency order: **system → gateway → dns → portal →
-tcp → pmtu → tls → http**. A probe whose dependency did not work is skipped, so one fault gives
-one failure with its evidence instead of a pile of errors. The verdict is the
-lowest failing layer.
+```
+system → gateway → dns → portal → tcp → pmtu → tls → http
+```
+
+Each layer depends on the one before it. When one fails, the rest are skipped, so you get one verdict instead of a wall of errors.
 
 | Layer   | Checks |
 |---------|--------|
-| system  | an active interface with a usable IP, and a route out |
-| gateway | the default gateway is in the ARP table with a hardware address (Linux only) |
-| dns     | asks every configured resolver directly for A and AAAA, over UDP with a TCP retry. Warns on NXDOMAIN hijacking, a resolver answering 0.0.0.0, or private answers from one resolver only |
-| portal  | fetches a URL that must answer 204; anything else means a captive portal or filtering proxy |
-| tcp     | connects over IPv4 and IPv6 at the same time; refused, timed out and unreachable are told apart |
-| pmtu    | ICMP echoes with the don't-fragment bit find the path MTU; warns when it is below the interface MTU (IPv4) |
-| tls     | handshake, certificate chain, hostname match and expiry (https targets) |
-| http    | one GET, reading 64 KiB of the body, with a timing breakdown. Warns when the body stalls (a PMTU black hole) or a proxy is configured |
+| system  | an interface with a usable IP, and a route out |
+| gateway | your router answers ARP (Linux only) |
+| dns     | every resolver, asked directly for A and AAAA; hijacking and filtering are flagged |
+| portal  | a captive portal or filtering proxy answering plain HTTP |
+| tcp     | IPv4 and IPv6 in parallel; refused versus dropped |
+| pmtu    | path MTU against the interface MTU |
+| tls     | certificate chain, hostname and expiry |
+| http    | one GET with a timing breakdown |
 
-## Limits
+## Privacy
 
-- The gateway check needs the Linux neighbour table. macOS does not show it to
-  unsigned programs and it is not implemented on Windows, so the probe passes
-  there and says it was skipped.
-- The portal check requests `connectivitycheck.gstatic.com`, the only request
-  to a host you did not name. Skip it with `--no-portal`.
-- The pmtu check needs a target that answers ping, and on Linux unprivileged
-  ICMP sockets (set `net.ipv4.ping_group_range`). Windows uses its own ping API
-  and needs nothing. Otherwise it passes and says it was not measured.
-- On Windows the DNS servers come from the active network adapters, not from a
-  file, and netwhy ignores the IPv6 placeholder servers Windows lists.
-- DNS queries do not apply search domains, `/etc/hosts` or mDNS. If no
-  resolver answers but the system resolver does, netwhy warns.
-- Proxy environment variables are not used. A configured proxy is reported as
-  a warning.
+netwhy sends traffic only to your target, your DNS resolvers and your router. The one exception is a captive-portal check against `connectivitycheck.gstatic.com`; turn it off with `--no-portal`. No telemetry, nothing written to disk. Details in [SECURITY.md](SECURITY.md).
 
-## Development
+<details>
+<summary>Good to know</summary>
 
-```sh
-go test -race ./...                   # on Windows: go test ./... (-race needs a C compiler)
-go build -o netwhy ./cmd/netwhy && go build -o certgen ./test/netns/certgen
-sudo test/netns/run.sh "$PWD/netwhy"   # Linux only: breaks one thing per scenario
-```
+- The gateway check needs the Linux neighbour table. macOS hides it from unsigned programs and it is not implemented on Windows, so it passes there and says it was skipped.
+- The pmtu check needs a target that answers ping, and on Linux unprivileged ICMP sockets (`net.ipv4.ping_group_range`). Otherwise it passes and says it was not measured.
+- DNS queries skip search domains, `/etc/hosts` and mDNS. If only the system resolver finds the name, netwhy warns.
+- Proxy environment variables are not used. A configured proxy is reported as a warning.
+- On Windows the DNS servers come from the active network adapters.
 
-## Status
+</details>
 
-netwhy 1.0 is feature complete. From here on it gets bug fixes and security
-fixes only. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
+## Contributing
 
-## License
-
-Apache-2.0, see [LICENSE](LICENSE).
+netwhy is feature complete and gets bug and security fixes. See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under [Apache-2.0](LICENSE).

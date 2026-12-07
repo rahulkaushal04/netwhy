@@ -90,3 +90,54 @@ func TestPMTUUsesIPv4WhenIPv6ConnectedFirst(t *testing.T) {
 		t.Errorf("got %s %q, want the IPv4 address to be measured", got.Status, got.Summary)
 	}
 }
+
+type funcEcho func(context.Context, int) bool
+
+func (f funcEcho) ping(ctx context.Context, n int) bool { return f(ctx, n) }
+func (funcEcho) Close() error                           { return nil }
+
+func TestPMTURunningOutOfTimeIsNotABlackHole(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	p := PMTU{
+		Path: &Path{Conn: netip.MustParseAddrPort("192.0.2.1:443")},
+		open: func(netip.Addr) (echoer, error) {
+			return funcEcho(func(context.Context, int) bool {
+				calls++
+				if calls == 1 {
+					return true // the small echo works
+				}
+				cancel() // then the time budget ends while searching
+				return false
+			}), nil
+		},
+		ifaceMTU: func(netip.Addr) (int, error) { return 1500, nil },
+	}
+
+	got := p.Run(ctx)
+
+	if got.Status != Pass || !strings.Contains(got.Summary, "ran out of time") {
+		t.Errorf("got %s %q, want a pass: unanswered pings after a timeout prove nothing", got.Status, got.Summary)
+	}
+}
+
+func TestPMTUSkipsAnUnusableInterfaceMTU(t *testing.T) {
+	for _, mtu := range []int{0, 20, 70000} {
+		p := PMTU{
+			Path: &Path{Conn: netip.MustParseAddrPort("192.0.2.1:443")},
+			open: func(netip.Addr) (echoer, error) {
+				t.Errorf("mtu %d: opened a socket", mtu)
+				return nil, errors.New("unused")
+			},
+			ifaceMTU: func(netip.Addr) (int, error) { return mtu, nil },
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		got := p.Run(ctx)
+		cancel()
+
+		if got.Status != Pass || !strings.Contains(got.Summary, "not measured") {
+			t.Errorf("mtu %d: got %s %q, want a pass that says it was not measured", mtu, got.Status, got.Summary)
+		}
+	}
+}

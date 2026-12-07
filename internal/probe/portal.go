@@ -8,8 +8,6 @@ import (
 	"github.com/rahulkaushal04/netwhy/internal/evidence"
 )
 
-// PortalURL is a plain-HTTP endpoint that answers 204 No Content when
-// nothing sits between you and the internet.
 const PortalURL = "http://connectivitycheck.gstatic.com/generate_204"
 
 var _ Probe = Portal{}
@@ -19,7 +17,6 @@ var _ Probe = Portal{}
 // not name, so it can be turned off. A failed request is inconclusive and only
 // warns; any other answer fails, because the portal blocks the real target.
 type Portal struct {
-	// URL defaults to PortalURL.
 	URL string
 }
 

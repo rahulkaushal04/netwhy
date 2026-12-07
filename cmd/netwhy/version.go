@@ -2,8 +2,6 @@ package main
 
 import "runtime/debug"
 
-// buildVersion returns the -ldflags version when one was set, else the module
-// version Go records for "go install pkg@tag", else "dev".
 func buildVersion() string {
 	info, ok := debug.ReadBuildInfo()
 	return resolveVersion(version, info, ok)

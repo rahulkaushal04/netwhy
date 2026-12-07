@@ -34,17 +34,8 @@ func (System) Run(ctx context.Context) Result {
 
 	var usable []string
 	for _, ifc := range ifaces {
-		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
-			continue
-		}
-		addrs, err := ifc.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, a := range addrs {
-			if ipn, ok := a.(*net.IPNet); ok && ipn.IP.IsGlobalUnicast() {
-				usable = append(usable, ifc.Name+" "+ipn.IP.String())
-			}
+		if addrs, err := ifc.Addrs(); err == nil {
+			usable = append(usable, usableAddrs(ifc.Name, ifc.Flags, addrs)...)
 		}
 	}
 
@@ -70,4 +61,17 @@ func (System) Run(ctx context.Context) Result {
 	res.Evidence = evidence.Evidence{Sent: "route lookup to 8.8.8.8", Received: fmt.Sprint(usable), Duration: time.Since(start)}
 	return res
 
+}
+
+func usableAddrs(name string, flags net.Flags, addrs []net.Addr) []string {
+	if flags&net.FlagUp == 0 || flags&net.FlagLoopback != 0 {
+		return nil
+	}
+	var out []string
+	for _, a := range addrs {
+		if ipn, ok := a.(*net.IPNet); ok && ipn.IP.IsGlobalUnicast() {
+			out = append(out, name+" "+ipn.IP.String())
+		}
+	}
+	return out
 }

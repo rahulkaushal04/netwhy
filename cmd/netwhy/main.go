@@ -47,7 +47,6 @@ type options struct {
 	interval time.Duration
 }
 
-// diagnose runs every applicable probe against target and decides the verdict.
 func diagnose(ctx context.Context, target string, o *options) (verdict.Verdict, error) {
 	t, err := plan.ParseTarget(target)
 	if err != nil {
@@ -95,6 +94,7 @@ func main() {
 	cmd.Flags().BoolVar(&o.markdown, "markdown", false, "print the verdict as Markdown")
 	cmd.MarkFlagsMutuallyExclusive("json", "markdown")
 	cmd.AddCommand(watchCmd(&o))
+	cmd.CompletionOptions.DisableDefaultCmd = true
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

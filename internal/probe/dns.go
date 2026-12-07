@@ -228,7 +228,6 @@ func queryResolver(ctx context.Context, server, name string) answer {
 	return a
 }
 
-// exchange queries over UDP with EDNS0 and retries over TCP when truncated.
 func exchange(ctx context.Context, server, name string, qtype uint16) (*dns.Msg, time.Duration, error) {
 	m := new(dns.Msg)
 	m.SetQuestion(name, qtype)

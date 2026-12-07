@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -60,7 +61,6 @@ func startDNSWith(t *testing.T, answer func(name string) string) string {
 	return pc.LocalAddr().String()
 }
 
-// deadResolver returns the address of a UDP port nobody listens on.
 func deadResolver(t *testing.T) string {
 	t.Helper()
 	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
@@ -217,5 +217,69 @@ func TestDNSAllPrivateIsFine(t *testing.T) {
 
 	if got.Status != Pass {
 		t.Errorf("got %s %q, want pass for an internal name", got.Status, got.Summary)
+	}
+}
+
+// startTruncatingDNS answers every UDP query with an empty truncated reply and
+// the real answer over TCP, like a server whose reply does not fit in UDP. It
+// returns the address and a count of the queries that arrived over TCP.
+func startTruncatingDNS(t *testing.T) (string, *atomic.Int32) {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := net.Listen("tcp", pc.LocalAddr().String())
+	if err != nil {
+		pc.Close()
+		t.Skipf("the matching TCP port is taken: %v", err)
+	}
+	var viaTCP atomic.Int32
+	handler := dns.HandlerFunc(func(w dns.ResponseWriter, r *dns.Msg) {
+		m := new(dns.Msg)
+		m.SetReply(r)
+		q := r.Question[0]
+		switch {
+		case w.RemoteAddr().Network() == "udp":
+			m.Truncated = true
+		case q.Name != "ok.test.":
+			viaTCP.Add(1)
+			m.Rcode = dns.RcodeNameError
+		default:
+			viaTCP.Add(1)
+			if q.Qtype == dns.TypeA {
+				m.Answer = []dns.RR{&dns.A{
+					Hdr: dns.RR_Header{Name: q.Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 60},
+					A:   net.ParseIP("192.0.2.1"),
+				}}
+			}
+		}
+		w.WriteMsg(m)
+	})
+	started := make(chan struct{}, 2)
+	notify := func() { started <- struct{}{} }
+	for _, srv := range []*dns.Server{
+		{PacketConn: pc, Handler: handler, NotifyStartedFunc: notify},
+		{Listener: l, Handler: handler, NotifyStartedFunc: notify},
+	} {
+		go srv.ActivateAndServe()
+		t.Cleanup(func() { srv.Shutdown() })
+	}
+	<-started
+	<-started
+	return pc.LocalAddr().String(), &viaTCP
+}
+
+func TestDNSRetriesOverTCPWhenTruncated(t *testing.T) {
+	addr, viaTCP := startTruncatingDNS(t)
+	path := &Path{}
+
+	got := runDNS(t, DNS{Host: "ok.test", Resolvers: []string{addr}, Path: path, lookup: noSystem})
+
+	if got.Status != Pass || viaTCP.Load() == 0 {
+		t.Errorf("got %s %q with %d TCP queries, want pass after retrying over TCP", got.Status, got.Summary, viaTCP.Load())
+	}
+	if want := []netip.Addr{netip.MustParseAddr("192.0.2.1")}; !slices.Equal(path.Addrs, want) {
+		t.Errorf("Path.Addrs = %v, want %v", path.Addrs, want)
 	}
 }

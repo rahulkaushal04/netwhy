@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"strings"
 	"testing"
 	"time"
@@ -33,5 +34,19 @@ func TestWatchLine(t *testing.T) {
 	_, line = watchLine(sig, decide(probe.Pass, probe.Fail, probe.Skipped), now)
 	if !strings.Contains(line, "the dns layer failed") {
 		t.Errorf("change to failure: line = %q", line)
+	}
+}
+
+func TestWatchRejectsBadTargetBeforeAnyOutput(t *testing.T) {
+	cmd := watchCmd(&options{interval: time.Hour})
+	var out bytes.Buffer
+	cmd.SetOut(&out)
+	cmd.SetArgs([]string{"ftp://example.com"})
+
+	if err := cmd.Execute(); err == nil {
+		t.Fatal("want an error for an unsupported scheme")
+	}
+	if out.Len() != 0 {
+		t.Errorf("printed %q before rejecting the target", out.String())
 	}
 }

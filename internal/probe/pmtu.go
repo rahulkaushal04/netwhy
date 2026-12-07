@@ -13,8 +13,8 @@ import (
 const (
 	echoOverhead = 28 // IPv4 header (20) plus ICMP header (8)
 	smallPayload = 56
-	mtuStep      = 8                      // the search stops when the answer is this precise
-	pingWait     = 300 * time.Millisecond // how long to wait for one echo reply
+	mtuStep      = 8 // the search stops when the answer is this precise
+	pingWait     = 300 * time.Millisecond
 )
 
 var _ Probe = PMTU{}
@@ -134,7 +134,6 @@ func largestPassing(lo, hi int, ok func(int) bool) int {
 	return lo
 }
 
-// interfaceMTU returns the MTU of the interface the kernel uses to reach dst.
 func interfaceMTU(dst netip.Addr) (int, error) {
 	c, err := net.Dial("udp", netip.AddrPortFrom(dst, 9).String())
 	if err != nil {

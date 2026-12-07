@@ -16,7 +16,6 @@ const ifTypeSoftwareLoopback = 24
 // placeholder IPv6 resolvers on adapters that have none; nothing answers there.
 var siteLocal = netip.MustParsePrefix("fec0::/10")
 
-// discoverResolvers returns the DNS servers of every adapter that is up.
 func discoverResolvers() ([]string, error) {
 	var aa *windows.IpAdapterAddresses
 	size := uint32(15 << 10)
