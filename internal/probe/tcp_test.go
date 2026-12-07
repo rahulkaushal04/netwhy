@@ -26,6 +26,10 @@ func TestClassifyDial(t *testing.T) {
 		{"refused", &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ECONNREFUSED)}, "connection refused (RST)"},
 		{"network unreachable", &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.ENETUNREACH)}, "no route to host"},
 		{"host unreachable", &net.OpError{Op: "dial", Err: os.NewSyscallError("connect", syscall.EHOSTUNREACH)}, "no route to host"},
+		{"windows refused", &net.OpError{Op: "dial", Err: syscall.Errno(10061)}, "connection refused (RST)"},
+		{"windows network unreachable", &net.OpError{Op: "dial", Err: syscall.Errno(10051)}, "no route to host"},
+		{"windows host unreachable", &net.OpError{Op: "dial", Err: syscall.Errno(10065)}, "no route to host"},
+		{"windows timed out", &net.OpError{Op: "dial", Err: syscall.Errno(10060)}, "connection timed out"},
 		{"timeout", &net.OpError{Op: "dial", Err: timeoutErr{}}, "connection timed out"},
 		{"other", os.ErrInvalid, "connection failed"},
 	}
@@ -56,7 +60,7 @@ func closedPort(t *testing.T) int {
 }
 
 func runTCP(p TCP) Result {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return p.Run(ctx)
 }

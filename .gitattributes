@@ -1,0 +1,3 @@
+# Keep LF on Windows checkouts: gofmt, the golden files and the shell scripts
+# all fail on CRLF.
+* text=auto eol=lf

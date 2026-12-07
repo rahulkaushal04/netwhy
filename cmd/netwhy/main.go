@@ -61,7 +61,7 @@ func main() {
 
 	cmd := &cobra.Command{
 		Use:           "netwhy <target>",
-		Version:       version,
+		Version:       buildVersion(),
 		Short:         "Find out why you can't reach something",
 		Args:          cobra.ExactArgs(1),
 		SilenceUsage:  true,

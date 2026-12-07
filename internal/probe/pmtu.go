@@ -13,7 +13,8 @@ import (
 const (
 	echoOverhead = 28 // IPv4 header (20) plus ICMP header (8)
 	smallPayload = 56
-	mtuStep      = 8 // the search stops when the answer is this precise
+	mtuStep      = 8                      // the search stops when the answer is this precise
+	pingWait     = 300 * time.Millisecond // how long to wait for one echo reply
 )
 
 var _ Probe = PMTU{}
@@ -57,6 +58,10 @@ func (p PMTU) Run(ctx context.Context) Result {
 		res.Summary = "path MTU is only checked for IPv4"
 		return res
 	}
+	if dst.IsLoopback() {
+		res.Summary = "path MTU is not checked for loopback"
+		return res
+	}
 	open, ifaceMTU := p.open, p.ifaceMTU
 	if open == nil {
 		open = openEchoer
@@ -67,6 +72,9 @@ func (p PMTU) Run(ctx context.Context) Result {
 
 	start := time.Now()
 	mtu, err := ifaceMTU(dst)
+	if err == nil && (mtu <= echoOverhead || mtu > 65535) {
+		err = fmt.Errorf("unusable interface MTU %d", mtu)
+	}
 	if err != nil {
 		res.Summary = "path MTU not measured: could not find the interface MTU"
 		res.Evidence.Error = err.Error()
@@ -110,8 +118,10 @@ func (p PMTU) Run(ctx context.Context) Result {
 // to within mtuStep, assuming ok(lo) is true and ok is true up to a threshold.
 // The top size is tried twice so one lost packet does not lower the answer.
 func largestPassing(lo, hi int, ok func(int) bool) int {
-	if ok(hi) || ok(hi) {
-		return hi
+	for range 2 {
+		if ok(hi) {
+			return hi
+		}
 	}
 	for hi-lo > mtuStep {
 		mid := (lo + hi) / 2

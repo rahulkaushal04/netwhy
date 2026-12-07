@@ -19,7 +19,11 @@
 go install github.com/rahulkaushal04/netwhy/cmd/netwhy@latest
 ```
 
-Or download a binary from the [Releases](https://github.com/rahulkaushal04/netwhy/releases) page.
+Or download a binary from the [Releases](https://github.com/rahulkaushal04/netwhy/releases)
+page. Each release has a `checksums.txt`.
+
+Supported: Linux (amd64, arm64, armv7), macOS (amd64, arm64) and Windows
+(amd64, arm64). Windows downloads are `.zip` files; the others are `.tar.gz`.
 
 ## Usage
 
@@ -46,7 +50,7 @@ evidence:
 ```
 netwhy: https://no-such-host-xyz.invalid
 
-  ✓ system   interface up, route out via 192.168.1.8:51032
+  ✓ system   interface up, route out via 192.168.1.8:54845
   ✓ gateway  gateway ARP check is only available on Linux, skipped
   ✗ dns      no-such-host-xyz.invalid does not exist (NXDOMAIN from every resolver)
   - portal   skipped because dns did not work
@@ -59,10 +63,10 @@ Verdict: the dns layer failed
   no-such-host-xyz.invalid does not exist (NXDOMAIN from every resolver)
 
 Evidence:
-  sent:     A and AAAA for no-such-host-xyz.invalid to [fe80::6e4f:89ff:feb6:2519%en0]:53, 192.168.1.1:53
-  received: [fe80::6e4f:89ff:feb6:2519%en0]:53: NXDOMAIN, 0 address(es), 14ms
-            192.168.1.1:53: NXDOMAIN, 0 address(es), 15ms
-  took:     24ms
+  sent:     A and AAAA for no-such-host-xyz.invalid to [fe80::1%en0]:53, 192.168.1.1:53
+  received: [fe80::1%en0]:53: NXDOMAIN, 0 address(es), 25ms
+            192.168.1.1:53: NXDOMAIN, 0 address(es), 25ms
+  took:     32ms
 ```
 
 Layers that work but are degraded, such as IPv6 failing while IPv4 works or a
@@ -92,12 +96,15 @@ lowest failing layer.
 ## Limits
 
 - The gateway check needs the Linux neighbour table. macOS does not show it to
-  unsigned programs, so the probe passes there and says it was skipped.
+  unsigned programs and it is not implemented on Windows, so the probe passes
+  there and says it was skipped.
 - The portal check requests `connectivitycheck.gstatic.com`, the only request
   to a host you did not name. Skip it with `--no-portal`.
-- The pmtu check needs unprivileged ICMP sockets (on Linux, set
-  `net.ipv4.ping_group_range`) and a target that answers ping. Otherwise it
-  passes and says it was not measured.
+- The pmtu check needs a target that answers ping, and on Linux unprivileged
+  ICMP sockets (set `net.ipv4.ping_group_range`). Windows uses its own ping API
+  and needs nothing. Otherwise it passes and says it was not measured.
+- On Windows the DNS servers come from the active network adapters, not from a
+  file, and netwhy ignores the IPv6 placeholder servers Windows lists.
 - DNS queries do not apply search domains, `/etc/hosts` or mDNS. If no
   resolver answers but the system resolver does, netwhy warns.
 - Proxy environment variables are not used. A configured proxy is reported as
@@ -106,10 +113,15 @@ lowest failing layer.
 ## Development
 
 ```sh
-go test -race ./...
+go test -race ./...                   # on Windows: go test ./... (-race needs a C compiler)
 go build -o netwhy ./cmd/netwhy && go build -o certgen ./test/netns/certgen
 sudo test/netns/run.sh "$PWD/netwhy"   # Linux only: breaks one thing per scenario
 ```
+
+## Status
+
+netwhy 1.0 is feature complete. From here on it gets bug fixes and security
+fixes only. See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 
